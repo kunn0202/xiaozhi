@@ -122,6 +122,19 @@ main.noscroll{overflow:hidden}
 .chip.on{background:var(--ink);color:#fff;font-weight:500}
 .chip.pay{color:var(--blue)}
 .chip.pay.on{background:var(--blue);color:#fff}
+.fxrow{display:flex;align-items:center;gap:8px;margin-bottom:9px}
+.fxlab{flex:0 0 auto;font-size:12.5px;color:var(--muted)}
+.fxsel{flex:1;min-width:0}
+.fxinp{flex:0 1 92px;text-align:center;font-family:var(--mono)}
+.fxauto{display:flex;align-items:center;gap:8px;margin:2px 0 11px;
+  font-size:12.5px;color:var(--ink)}
+.fxauto input{width:17px;height:17px;accent-color:var(--seal);flex:0 0 auto}
+.fxnow{flex:0 0 auto;margin-left:auto}
+.arcbtn{flex:0 0 auto;border:0;background:var(--band);color:var(--muted);
+  border-radius:9px;padding:7px 10px;font-size:12px;font-family:inherit}
+.arcname{display:flex;align-items:center;color:var(--muted);background:transparent;
+  border:0;padding:9px 2px;font-size:13px}
+.lgbtn.arc{opacity:.75}
 .payrow{display:flex;align-items:center;gap:7px;margin-bottom:7px}
 .paysel{flex:1 1 0;min-width:0;min-height:41px;box-sizing:border-box;
   border:0;background:var(--card);border-radius:12px;
@@ -515,6 +528,31 @@ var PALETTE=["#D4703F","#4C7C8A","#C08A2E","#7A8B6F","#8A6A9E","#B06073","#5A6E8
 function pad(n){return String(n).padStart(2,"0")}
 function today(){var d=new Date();return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())}
 function money(n){return Number(n).toLocaleString("zh-TW",{maximumFractionDigits:2})}
+
+/* ── 幣別 ── */
+var CURS=[
+ {c:"TWD",n:"台幣",s:"NT$"},   {c:"JPY",n:"日圓",s:"¥"},
+ {c:"USD",n:"美金",s:"US$"},   {c:"EUR",n:"歐元",s:"€"},
+ {c:"KRW",n:"韓元",s:"₩"},     {c:"CNY",n:"人民幣",s:"CN¥"},
+ {c:"HKD",n:"港幣",s:"HK$"},   {c:"THB",n:"泰銖",s:"฿"},
+ {c:"SGD",n:"新加坡幣",s:"S$"},{c:"MYR",n:"馬幣",s:"RM"},
+ {c:"GBP",n:"英鎊",s:"£"},     {c:"AUD",n:"澳幣",s:"A$"},
+ {c:"VND",n:"越南盾",s:"₫"},   {c:"PHP",n:"披索",s:"₱"}
+];
+function curInfo(code){
+  for(var i=0;i<CURS.length;i++) if(CURS[i].c===code) return CURS[i];
+  return CURS[0];
+}
+/* 這本帳的幣別設定。台幣或匯率沒填好一律當台幣，絕不亂換算 */
+function curOf(){
+  var code=(CFG&&CFG.cur)||"TWD";
+  var rate=Number(CFG&&CFG.rate);
+  if(code==="TWD"||!isFinite(rate)||rate<=0) return {c:"TWD",s:"NT$",n:"台幣",rate:1,fx:false};
+  var i=curInfo(code);
+  return {c:i.c,s:i.s,n:i.n,rate:rate,fx:true};
+}
+function toTWD(v){var c=curOf();return c.fx?Math.round(v*c.rate):v}
+function fromTWD(v){var c=curOf();return c.fx?Math.round(v/c.rate*100)/100:v}
 function ymOf(d){return String(d).slice(0,7)}
 function ymLabel(y){return y.slice(0,4)+" 年 "+Number(y.slice(5,7))+" 月"}
 function shiftYm(y,d){var a=y.split("-"),x=new Date(+a[0],+a[1]-1+d,1);return x.getFullYear()+"-"+pad(x.getMonth()+1)}
@@ -634,10 +672,14 @@ function pushCfg(){
 }
 
 /* ═══════════ 帳本列 ═══════════ */
+function liveLedgers(){
+  return LEDGERS.filter(function(l){return !l.archived||l.id===curId});
+}
 function renderLedgerBar(){
   var el=document.getElementById("ledgerBar"),h="";
-  LEDGERS.forEach(function(l){
-    h+='<button class="lgbtn'+(l.id===curId?" on":"")+'" data-lg="'+esc(l.id)+'">'+esc(l.name)+'</button>';
+  liveLedgers().forEach(function(l){
+    h+='<button class="lgbtn'+(l.id===curId?" on":"")+(l.archived?" arc":"")+
+       '" data-lg="'+esc(l.id)+'">'+(l.archived?"📦 ":"")+esc(l.name)+'</button>';
   });
   el.innerHTML=h;
   el.querySelectorAll("[data-lg]").forEach(function(b){b.onclick=function(){
@@ -721,7 +763,7 @@ function viewEntry(){
   }
   h+='</div><div class="entrybot">'+payRow();
   h+='<div class="amt '+draft.type+'"><span class="amt-sign">'+(draft.type==="expense"?"−":"+")+'</span>'+
-     '<span class="amt-cur">NT$</span><input class="amt-num" id="amtNum" type="text" '+
+     '<span class="amt-cur">'+esc(curOf().s)+'</span><input class="amt-num" id="amtNum" type="text" '+
      'inputmode="decimal" placeholder="0" readonly value="'+esc(draft.amount||"")+'"></div>'+
      '<div class="amtprev" id="amtPrev"></div>'+
      '<div class="row2">'+
@@ -907,7 +949,10 @@ function bindEntry(){
   function refresh(){
     amtEl.value=draft.amount;
     var r=calc(draft.amount);
-    prevEl.textContent=(hasOp(draft.amount)&&r!==null)?("＝ "+money(r)):"";
+    var c=curOf(), bits=[];
+    if(hasOp(draft.amount)&&r!==null) bits.push("＝ "+money(r));
+    if(c.fx&&r!==null&&r>0) bits.push("≈ NT$ "+money(toTWD(r)));
+    prevEl.textContent=bits.join("　");
   }
   refresh();
   amtEl.oninput=function(){draft.amount=this.value;refresh()};
@@ -937,6 +982,12 @@ function bindEntry(){
     var val=calc(draft.amount);
     if(val===null||val<=0){toast("請先輸入金額");return}
     if(!draft.category){toast("請先選分類");return}
+    /* 外幣帳本：存進去的一律是台幣，原幣金額寫進備註 */
+    var _c=curOf(), _note=draft.note.trim();
+    if(_c.fx){
+      _note=(_note?_note+" · ":"")+_c.c+" "+money(val)+" @"+_c.rate;
+      val=toTWD(val);
+    }
     var mark="";
     if(CFG.subsidy && draft.type==="expense" && draft.sub) mark="可申請";
     else if((CFG.people||[]).length>1) mark=who;
@@ -948,7 +999,7 @@ function bindEntry(){
       if(old){
         old.type=draft.type; old.amount=val; old.category=draft.category;
         old.account=draft.account; old.pay=draft.pay; old.date=draft.date;
-        old.note=draft.note.trim(); old.who=mark;
+        old.note=_note; old.who=mark;
         ym=ymOf(old.date);
         var snap={id:old.id,date:old.date,type:old.type,category:old.category,
                   amount:old.amount,account:old.account,pay:old.pay,
@@ -988,7 +1039,7 @@ function bindEntry(){
 
     var t={id:Date.now()+"-"+Math.random().toString(36).slice(2,7),
       type:draft.type,amount:val,category:draft.category,account:draft.account,
-      pay:draft.pay,date:draft.date,note:draft.note.trim(),
+      pay:draft.pay,date:draft.date,note:_note,
       who:mark,ts:Date.now(),pending:true,_lg:curId};
     TXS.unshift(t); ym=ymOf(t.date);
     if(draft.pid){
@@ -1090,6 +1141,10 @@ function bindEdit(){
     draft.sub=(t.who==="可申請");
     draft.eid=t.id; draft.pid=""; draft.pkey="";
     draft.elg=curId; draft.learn=false;
+    if(curOf().fx){
+      draft.amount=String(fromTWD(Number(t.amount)||0));
+      draft.note=draft.note.replace(/\s*·?\s*[A-Z]{3}\s[\d,.]+\s@[\d.]+$/,"");
+    }
     goTab("entry");
     toast("改完按「儲存修改」");
   }});
@@ -1336,6 +1391,45 @@ function viewSetup(){
   h+='</ul><div class="addrow"><input class="inp" id="newAcc" maxlength="16" placeholder="例：永豐DAWHO 8907">'+
      '<button class="addbtn" id="btnAddAcc">加入</button></div></div>';
 
+  /* 幣別 */
+  var _code=(CFG&&CFG.cur)||"TWD", _ci=curInfo(_code), _rate=Number(CFG&&CFG.rate);
+  h+='<div class="card"><div class="hd"><h3>幣別</h3><span>出國記帳用</span></div>'+
+     '<div class="fxrow"><span class="fxlab">這本帳用</span>'+
+     '<select class="sel fxsel" id="fCur">';
+  CURS.forEach(function(x){
+    h+='<option value="'+x.c+'"'+(x.c===_code?" selected":"")+'>'+esc(x.n+" "+x.c)+'</option>';
+  });
+  h+='</select></div>';
+  if(_code!=="TWD"){
+    h+='<div class="fxrow"><span class="fxlab">1 '+esc(_code)+' =</span>'+
+       '<input class="inp fxinp" id="fRate" type="text" inputmode="decimal" '+
+       'value="'+esc(CFG.rate?String(CFG.rate):"")+'" placeholder="例 0.212">'+
+       '<span class="fxlab">台幣</span></div>';
+    h+='<label class="fxauto"><input type="checkbox" id="fAuto"'+(CFG.rateAuto?" checked":"")+'>'+
+       '<span>每天自動更新匯率</span></label>'+
+       '<div class="fxrow"><span class="fxlab">海外手續費</span>'+
+       '<input class="inp fxinp" id="fFee" type="text" inputmode="decimal" '+
+       'value="'+esc(String(CFG.fee===undefined?1.5:CFG.fee))+'"><span class="fxlab">%</span>'+
+       '<button class="act fxnow" id="btnRate">立即更新</button></div>';
+    if(CFG.rateAt){
+      h+='<p class="hint">市場價 '+esc(String(CFG.rateMkt||"?"))+
+         ' ＋手續費 '+esc(String(CFG.fee===undefined?1.5:CFG.fee))+'% ＝ <b>'+esc(String(_rate))+'</b>'+
+         '　（'+esc(CFG.rateAt)+' 更新）</p>';
+    }
+    if(!(_rate>0)){
+      h+='<p class="hint" style="color:var(--seal)">⚠ 還沒有匯率，現在記帳仍然當台幣算。'+
+         '按「立即更新」或自己填一個數字。</p>';
+    }else{
+      h+='<p class="hint">記帳時輸入 '+esc(_ci.n)+' 金額，存進帳本的是換算後的台幣，'+
+         '備註會自動附上原幣（例如 '+esc(_code)+' 3,000 @'+esc(String(_rate))+'）。'+
+         '抓不到匯率時會沿用上一次的數字，不會中斷。</p>';
+    }
+  }else{
+    h+='<p class="hint">要出國就開一本新帳本，把這裡改成當地幣別。'+
+       '已經有紀錄的台幣帳本不要改，改了舊紀錄的金額會對不上。</p>';
+  }
+  h+='</div>';
+
   /* 付款方式（卡片）*/
   var pys=CFG.pays||[];
   h+='<div class="card"><div class="hd"><h3>付款方式（卡片）</h3>'+
@@ -1464,12 +1558,25 @@ function viewSetup(){
      '</div>';
 
   /* 帳本管理 */
-  h+='<div class="card"><div class="hd"><h3>帳本管理</h3><span>目前共 '+LEDGERS.length+' 本</span></div><ul class="mlist">';
-  LEDGERS.forEach(function(l){
+  var _live=LEDGERS.filter(function(l){return !l.archived});
+  var _arc=LEDGERS.filter(function(l){return l.archived});
+  h+='<div class="card"><div class="hd"><h3>帳本管理</h3><span>使用中 '+_live.length+' 本</span></div><ul class="mlist">';
+  _live.forEach(function(l){
     h+='<li><input class="mname" data-ln="'+esc(l.id)+'" value="'+esc(l.name)+'" maxlength="10">'+
+       (_live.length>1?'<button class="arcbtn" data-arc="'+esc(l.id)+'" title="封存">📦</button>':'')+
        (LEDGERS.length>1?'<button class="xbtn" data-lx="'+esc(l.id)+'">✕</button>':'')+'</li>';
   });
-  h+='</ul><div class="addrow"><input class="inp" id="newLg" maxlength="10" placeholder="新帳本名稱">'+
+  h+='</ul>';
+  if(_arc.length){
+    h+='<p class="hint" style="margin:11px 0 5px">已封存（紀錄都還在，只是不顯示在上面那排）</p><ul class="mlist">';
+    _arc.forEach(function(l){
+      h+='<li><span class="mname arcname">📦 '+esc(l.name)+'</span>'+
+         '<button class="arcbtn" data-unarc="'+esc(l.id)+'">取回</button>'+
+         '<button class="xbtn" data-lx="'+esc(l.id)+'">✕</button></li>';
+    });
+    h+='</ul>';
+  }
+  h+='<p class="hint">封存＝從上面那排收起來，一筆紀錄都不會刪。旅遊帳本回國後用這個。</p><div class="addrow"><input class="inp" id="newLg" maxlength="10" placeholder="新帳本名稱">'+
      '<select class="sel" id="newTpl"><option value="daily">日常開銷</option>'+
      '<option value="medical">醫療療程</option><option value="blank">空白自訂</option></select></div>'+
      '<div class="addrow"><button class="addbtn" id="btnAddLg" style="flex:1;padding:9px 0">建立新帳本</button></div></div>';
@@ -1614,6 +1721,28 @@ function bindSetup(){
     google.script.run.withFailureHandler(function(){toast("改名沒同步到")}).renameLedger(id,nm);
     toast("已改名");
   }});
+  function flipArc(id,flag){
+    var nm="";LEDGERS.forEach(function(l){if(l.id===id)nm=l.name});
+    if(flag&&!confirm("要把「"+nm+"」封存嗎？\n會從上面那排收起來，紀錄全部保留，隨時可以取回。"))return;
+    status(flag?"封存中…":"取回中…");
+    google.script.run.withSuccessHandler(function(r){
+      if(!r||!r.ok){toast((r&&r.err)||"失敗");pull(curId);return}
+      LEDGERS.forEach(function(l){if(l.id===id)l.archived=flag});
+      if(flag&&id===curId){
+        var nx=LEDGERS.filter(function(l){return !l.archived})[0];
+        if(nx){curId=nx.id;TXS=[];PEND=[];CFG=null;loaded=false;pull(curId)}
+      }
+      renderLedgerBar();render();
+      toast(flag?("已封存 "+nm):("已取回 "+nm));
+    }).withFailureHandler(function(e){
+      toast((e&&e.message)||"失敗，請重試");
+    }).setArchived(id,flag);
+  }
+  v.querySelectorAll("[data-arc]").forEach(function(b){
+    b.onclick=function(){flipArc(b.dataset.arc,true)}});
+  v.querySelectorAll("[data-unarc]").forEach(function(b){
+    b.onclick=function(){flipArc(b.dataset.unarc,false)}});
+
   v.querySelectorAll("[data-lx]").forEach(function(b){b.onclick=function(){
     var id=b.dataset.lx,nm="";
     LEDGERS.forEach(function(l){if(l.id===id)nm=l.name});
@@ -1658,6 +1787,49 @@ function bindSetup(){
     google.script.run.withFailureHandler(function(){toast("沒改到，請重試")})
       .setRuleAuto(id, now);
   }});
+  var fc=document.getElementById("fCur");
+  if(fc) fc.onchange=function(){
+    CFG.cur=this.value;
+    if(this.value==="TWD") CFG.rate=1;
+    else if(!(Number(CFG.rate)>0)||Number(CFG.rate)===1) CFG.rate="";
+    pushCfg(); render();
+  };
+  var fa=document.getElementById("fAuto");
+  if(fa) fa.onchange=function(){CFG.rateAuto=this.checked;pushCfg();
+    toast(this.checked?"之後每天早上會自動更新":"已改成手動")};
+
+  var ff=document.getElementById("fFee");
+  if(ff) ff.onchange=function(){
+    var v=Number(String(this.value).replace(/[^0-9.]/g,""));
+    if(!(v>=0&&v<50)){toast("手續費填 0 到 50 之間");this.value=CFG.fee;return}
+    CFG.fee=v;
+    if(CFG.rateMkt>0) CFG.rate=Math.round(CFG.rateMkt*(1+v/100)*100000)/100000;
+    pushCfg(); render(); toast("已套用 "+v+"% 手續費");
+  };
+
+  var br=document.getElementById("btnRate");
+  if(br) br.onclick=function(){
+    br.disabled=true; br.textContent="查詢中…";
+    google.script.run
+      .withSuccessHandler(function(r){
+        br.disabled=false; br.textContent="立即更新";
+        if(!r||!r.ok){toast((r&&r.err)||"查不到匯率，沿用原本的");return}
+        CFG.rate=r.rate; CFG.rateMkt=r.mkt; CFG.fee=r.fee; CFG.rateAt=r.at;
+        render(); toast("匯率已更新：1 "+(CFG.cur||"")+" = "+r.rate);
+      })
+      .withFailureHandler(function(){
+        br.disabled=false; br.textContent="立即更新";
+        toast("查不到匯率，沿用原本的");
+      })
+      .refreshRate(curId);
+  };
+
+  var fr=document.getElementById("fRate");
+  if(fr) fr.onchange=function(){
+    var v=Number(String(this.value).replace(/[^0-9.]/g,""));
+    if(!(v>0)){toast("匯率要填大於 0 的數字");this.value=CFG.rate||"";return}
+    CFG.rate=v; pushCfg(); render(); toast("匯率已更新");
+  };
   var bc=document.getElementById("btnConn");
   if(bc) bc.onclick=function(){
     if(confirm("要重新輸入連線網址和密碼嗎？\n本機暫存的資料會清掉，雲端的紀錄不受影響。")) ZJ.reset();
