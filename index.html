@@ -393,10 +393,8 @@ var ZJ = (function () {
   try { conf = JSON.parse(localStorage.getItem(SK) || "null"); } catch (e) {}
   if (!conf || !conf.url || !conf.wk) conf = null;
 
-  var FNS = ["ping","getAll","addTx","updateTx","deleteTx","moveTx",
-             "saveLedgerCfg","saveGlobal","dropPending","learnRule","dropRule",
-             "setRuleAuto","applyRulesToPending","renameLedger","deleteLedger",
-             "createLedger"];
+  /* 後端白名單在 Code.gs 的 rpcFns() 裡，這邊不再自己列一份，
+     不然每次後端加新函式就要記得同步，漏掉會靜默失敗。 */
 
   function post(payload) {
     return fetch(conf.url, {
@@ -440,21 +438,39 @@ var ZJ = (function () {
   }
 
   function mkRunner() {
-    var ok = null, bad = null;
-    var r = {
-      withSuccessHandler: function (f) { ok = f; return r; },
-      withFailureHandler: function (f) { bad = f; return r; }
+    var ok = null, bad = null, proxy;
+    var base = {
+      withSuccessHandler: function (f) { ok = f; return proxy; },
+      withFailureHandler: function (f) { bad = f; return proxy; }
     };
-    FNS.forEach(function (n) {
-      r[n] = function () {
-        call(n, [].slice.call(arguments)).then(
+    function invoke(name) {
+      return function () {
+        call(name, [].slice.call(arguments)).then(
           function (d) { if (ok) ok(d); },
-          function (e) { if (bad) bad(e); else console.warn(n, e); }
+          function (e) { if (bad) bad(e); else console.warn(name, e); }
         );
-        return r;
+        return proxy;
       };
-    });
-    return r;
+    }
+    if (typeof Proxy === "function") {
+      proxy = new Proxy(base, {
+        get: function (t, prop) {
+          if (typeof prop !== "string") return undefined;
+          if (Object.prototype.hasOwnProperty.call(t, prop)) return t[prop];
+          /* 不要讓它看起來像 Promise，否則 await 會壞掉 */
+          if (prop === "then" || prop === "catch" || prop === "finally") return undefined;
+          return invoke(prop);
+        },
+        has: function (t, prop) { return true; }
+      });
+    } else {
+      proxy = base;
+      ["ping","getAll","addTx","updateTx","deleteTx","moveTx","saveLedgerCfg",
+       "saveGlobal","dropPending","learnRule","dropRule","setRuleAuto",
+       "applyRulesToPending","renameLedger","deleteLedger","createLedger",
+       "refreshRate","setArchived"].forEach(function (n) { base[n] = invoke(n); });
+    }
+    return proxy;
   }
   window.google = window.google || { script: {} };
   if (!window.google.script) window.google.script = {};
