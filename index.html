@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <title>小智記帳</title>
 <link rel="manifest" href="./manifest.json">
 <meta name="theme-color" content="#3E2F23">
@@ -153,9 +153,9 @@ main.noscroll:focus-within::after{height:60vh}
 main.typing .row2{position:fixed;left:10px;right:10px;z-index:200;margin:0;
   background:#FFF8F0;border:1.5px solid var(--band);border-radius:14px;
   padding:7px 8px;box-shadow:0 8px 22px rgba(0,0,0,.20)}
-main.typing .keys{display:none}
+/* 整頁往下讓出釘住那一排的高度，才不會壓到付款方式 */
+main.typing .entry{padding-top:62px}
 .row2ph{display:none}
-main.typing .row2ph{display:block}
 .inp{flex:1;min-width:0;border:0;background:var(--card);border-radius:12px;padding:9px 12px;
   font-size:13px;line-height:1.35;color:var(--ink);font-family:inherit;box-shadow:var(--sh)}
 .inp[type=date]{flex:0 0 136px;font-family:var(--mono);font-size:12.5px}
@@ -785,7 +785,7 @@ function renderHead(){
   document.getElementById("hIn").textContent="收 "+money(s.income);
   document.getElementById("hOut").textContent="支 "+money(s.expense);
   var mini=document.getElementById("hMini");
-  mini.innerHTML="NT$ "+esc(money(s.net))+'<span class="vtag">12/21 14:30</span>';
+  mini.innerHTML="NT$ "+esc(money(s.net))+'<span class="vtag">12/21 15:23</span>';
   mini.className="headmini"+(s.net<0?" neg":"");
   var hd=document.querySelector(".head");
   if(tab==="entry") hd.classList.add("slim"); else hd.classList.remove("slim");
@@ -1047,9 +1047,7 @@ function bindEntry(){
       row.parentNode.insertBefore(ph,row);
     }
     if(on){
-      ph.style.height=row.offsetHeight+"px";
       v.classList.add("typing"); window.__zjTyping=true;
-      if(window.fitVh) fitVh(true);
       var hd=document.querySelector(".head");
       var put=function(){
         if(!hd) { row.style.top="60px"; return; }
@@ -1065,7 +1063,6 @@ function bindEntry(){
     }else{
       v.classList.remove("typing"); window.__zjTyping=false;
       row.style.top=""; ph.style.height="";
-      if(window.fitVh) setTimeout(function(){fitVh(true)},80);
     }
   }
   var noteEl=document.getElementById("fNote");
@@ -2115,7 +2112,7 @@ function fitVh(force){
   /* 系統鍵盤彈出時視窗會突然矮一大截。
      如果跟著縮，整個版面會重排、輸入框被擠走，瀏覽器就把鍵盤收回去 —— 就打不了字。
      所以只接受小幅變化（網址列收合），大幅變矮一律當成鍵盤，維持原高度。 */
-  if(!force && !window.__zjTyping && vhBase && h < vhBase-150) return;
+  if(!force && vhBase && h < vhBase-150) return;
   vhBase=h;
   document.documentElement.style.setProperty("--vh",(h*0.01)+"px");
 }
