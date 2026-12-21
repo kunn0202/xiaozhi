@@ -148,6 +148,9 @@ main.noscroll:focus-within::after{height:60vh}
 .paysel.on{background:var(--ink);color:#fff;font-weight:500}
 .paysel.pcard.on{background:var(--blue)}
 .paysel option{background:#FFFDF8;color:var(--ink);font-weight:400}
+#curTog{border:1.5px dashed var(--band);border-radius:10px;padding:1px 7px;
+  cursor:pointer;-webkit-tap-highlight-color:transparent;position:relative}
+#curTog::after{content:"⇄";font-size:10px;opacity:.5;margin-left:4px;vertical-align:2px}
 .row2{display:flex;gap:7px;margin-bottom:7px}
 /* 打字時把日期＋備註釘在畫面最上面；位置固定，不靠偵測鍵盤 */
 main.typing .row2{position:fixed;left:10px;right:10px;z-index:200;margin:0;
@@ -747,7 +750,7 @@ function renderLedgerBar(){
   el.innerHTML=h;
   el.querySelectorAll("[data-lg]").forEach(function(b){b.onclick=function(){
     if(b.dataset.lg===curId)return;
-    curId=b.dataset.lg; TXS=[]; PEND=[]; CFG=null; loaded=false;
+    curId=b.dataset.lg; TXS=[]; PEND=[]; CFG=null; loaded=false; twdIn=false;
     q=""; draft.amount=""; draft.note=""; draft.sub=false;
     var c=null; try{c=JSON.parse(lsGet("xz-cache-"+curId))}catch(e){}
     if(c){CFG=c.cfg;TXS=c.txs||[];loaded=true;normalizeDraft()}
@@ -785,7 +788,7 @@ function renderHead(){
   document.getElementById("hIn").textContent="收 "+money(s.income);
   document.getElementById("hOut").textContent="支 "+money(s.expense);
   var mini=document.getElementById("hMini");
-  mini.innerHTML="NT$ "+esc(money(s.net))+'<span class="vtag">12/21 15:23</span>';
+  mini.innerHTML="NT$ "+esc(money(s.net))+'<span class="vtag">12/21 16:07</span>';
   mini.className="headmini"+(s.net<0?" neg":"");
   var hd=document.querySelector(".head");
   if(tab==="entry") hd.classList.add("slim"); else hd.classList.remove("slim");
@@ -826,7 +829,10 @@ function viewEntry(){
   }
   h+='</div><div class="entrybot">'+payRow();
   h+='<div class="amt '+draft.type+'"><span class="amt-sign">'+(draft.type==="expense"?"−":"+")+'</span>'+
-     '<span class="amt-cur">'+esc(curOf().s)+'</span><input class="amt-num" id="amtNum" type="text" '+
+     (curOf().fx
+       ? '<span class="amt-cur" id="curTog">'+esc(twdIn?"NT$":curOf().s)+'</span>'
+       : '<span class="amt-cur">'+esc(curOf().s)+'</span>')+
+     '<input class="amt-num" id="amtNum" type="text" '+
      'name="zj-amount" autocomplete="off" autocorrect="off" spellcheck="false" '+
      'data-1p-ignore data-lpignore="true" data-bwignore '+
      'inputmode="decimal" placeholder="0" readonly value="'+esc(draft.amount||"")+'"></div>'+
@@ -1086,11 +1092,20 @@ function bindEntry(){
     var r=calc(draft.amount);
     var c=curOf(), bits=[];
     if(hasOp(draft.amount)&&r!==null) bits.push("＝ "+money(r));
-    if(c.fx&&r!==null&&r>0) bits.push("≈ NT$ "+money(toTWD(r)));
+    if(c.fx&&r!==null&&r>0)
+      bits.push(twdIn ? ("≈ "+c.s+" "+money(fromTWD(r))) : ("≈ NT$ "+money(toTWD(r))));
     prevEl.textContent=bits.join("　");
   }
   refresh();
   amtEl.oninput=function(){draft.amount=this.value;refresh()};
+  var tog=document.getElementById("curTog");
+  if(tog) tog.onclick=function(){
+    var r=calc(draft.amount);
+    twdIn=!twdIn;
+    if(r!==null&&r>0&&!hasOp(draft.amount))
+      draft.amount=String(twdIn?toTWD(r):fromTWD(r));
+    render();
+  };
   amtEl.onblur=function(){this.readOnly=true};
   amtEl.onkeydown=function(e){if(e.key==="Enter"){this.blur();document.getElementById("btnSave").click()}};
 
@@ -1120,8 +1135,10 @@ function bindEntry(){
     /* 外幣帳本：存進去的一律是台幣，原幣金額寫進備註 */
     var _c=curOf(), _note=draft.note.trim();
     if(_c.fx){
-      _note=(_note?_note+" · ":"")+_c.c+" "+money(val)+" @"+_c.rate;
-      val=toTWD(val);
+      var _orig=twdIn?fromTWD(val):val;       /* 原幣金額 */
+      var _twd =twdIn?val:toTWD(val);         /* 台幣金額 */
+      _note=(_note?_note+" · ":"")+_c.c+" "+money(_orig)+" @"+_c.rate;
+      val=_twd;
     }
     var mark="";
     if(CFG.subsidy && draft.type==="expense" && draft.sub) mark="可申請";
@@ -2105,6 +2122,7 @@ function cancelEdit(quiet){
 document.getElementById("btnSync").onclick=function(){pull(curId)};
 document.addEventListener("visibilitychange",function(){if(!document.hidden)pull(curId)});
 
+var twdIn=false;
 var vhBase=0;
 window.fitVh=fitVh;
 function fitVh(force){
