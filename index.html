@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <title>小智記帳</title>
 <link rel="manifest" href="./manifest.json">
 <meta name="theme-color" content="#3E2F23">
@@ -47,6 +47,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
   padding:6px 13px;font-size:12px;font-family:inherit;white-space:nowrap;transition:.15s}
 .lgbtn.on{background:#FFFDF8;color:var(--ink);font-weight:600;box-shadow:0 2px 7px rgba(0,0,0,.22)}
 .syncwrap{display:flex;align-items:center;gap:6px;font-size:10px;color:#B9A68C;flex:0 0 auto}
+.vtag{font-size:9px;font-weight:400;opacity:.45;margin-left:6px;letter-spacing:.04em}
 .headmini{display:none;font-family:var(--mono);font-size:15px;font-weight:600;
   color:#F6EEE0;letter-spacing:-.01em;flex:0 0 auto}
 .headmini.neg{color:#F0A882}
@@ -76,7 +77,11 @@ main{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch}
 .entrybot .amt{margin-top:0}
 .entrybot .chips{padding:1px 1px 6px}
 .entrybot .row2{margin-bottom:7px}
-main.noscroll{overflow:hidden}
+/* 記一筆這頁永遠可以上下滑。版面完全不動，只是在打字時
+   於最下面多墊一塊空白，這樣就能把被鍵盤蓋住的欄位滑上來 */
+main.noscroll{overflow-y:auto;-webkit-overflow-scrolling:touch}
+main.noscroll::after{content:"";display:block;height:0}
+main.noscroll:focus-within::after{height:60vh}
 .editbar{background:#E7F0E5;border:1.5px solid #AFC9A6;border-radius:14px;
   padding:10px 12px;margin-bottom:11px;font-size:12.5px;color:#3F5A38}
 .ebtop{display:flex;align-items:center;gap:9px}
@@ -144,6 +149,13 @@ main.noscroll{overflow:hidden}
 .paysel.pcard.on{background:var(--blue)}
 .paysel option{background:#FFFDF8;color:var(--ink);font-weight:400}
 .row2{display:flex;gap:7px;margin-bottom:7px}
+/* 打字時把日期＋備註釘在畫面最上面；位置固定，不靠偵測鍵盤 */
+main.typing .row2{position:fixed;left:10px;right:10px;z-index:200;margin:0;
+  background:#FFF8F0;border:1.5px solid var(--band);border-radius:14px;
+  padding:7px 8px;box-shadow:0 8px 22px rgba(0,0,0,.20)}
+main.typing .keys{display:none}
+.row2ph{display:none}
+main.typing .row2ph{display:block}
 .inp{flex:1;min-width:0;border:0;background:var(--card);border-radius:12px;padding:9px 12px;
   font-size:13px;line-height:1.35;color:var(--ink);font-family:inherit;box-shadow:var(--sh)}
 .inp[type=date]{flex:0 0 136px;font-family:var(--mono);font-size:12.5px}
@@ -334,6 +346,9 @@ nav{display:flex;background:var(--card);margin:auto 10px 10px;border-radius:20px
   border-radius:12px;padding:11px 12px;font-size:13px;color:var(--ink);
   font-family:inherit;margin-bottom:13px}
 .ginp:focus{outline:0;border-color:var(--seal)}
+/* 用 CSS 遮字，不用 type=password —— 否則瀏覽器會把這一頁當登入頁，
+   之後點備註欄就會跳「使用已儲存的密碼？」 */
+.gmask{-webkit-text-security:disc;text-security:disc;letter-spacing:.12em}
 .gbtn{width:100%;border:0;border-radius:14px;background:var(--seal);color:#fff;
   font-size:15px;font-weight:600;letter-spacing:.12em;padding:13px 0;font-family:inherit;
   box-shadow:0 5px 16px rgba(212,112,63,.36);margin-top:4px}
@@ -366,7 +381,7 @@ nav{display:flex;background:var(--card);margin:auto 10px 10px;border-radius:20px
   <div id="toast"></div>
 </div>
 <!-- ───────── 連線設定畫面 ───────── -->
-<div class="gate" id="gate">
+<div class="gate" id="gate" data-1p-ignore>
   <div class="gatecard">
     <div class="gatelogo">記</div>
     <h1>小智記帳</h1>
@@ -376,7 +391,9 @@ nav{display:flex;background:var(--card);margin:auto 10px 10px;border-radius:20px
            autocapitalize="off" spellcheck="false"
            placeholder="https://script.google.com/macros/s/.../exec">
     <label class="glab">進入密碼</label>
-    <input class="ginp" id="gKey" type="password" autocomplete="current-password"
+    <input class="ginp gmask" id="gKey" type="text" autocomplete="off"
+           autocorrect="off" autocapitalize="off" spellcheck="false" name="zj-key"
+           data-1p-ignore data-lpignore="true" data-bwignore
            placeholder="Code.gs 裡的 WEB_KEY">
     <button class="gbtn" id="gGo">連線並進入</button>
     <p class="gmsg" id="gMsg"></p>
@@ -478,14 +495,30 @@ var ZJ = (function () {
 
   /* ── 設定畫面 ── */
   function open(msg) {
+    if (!document.getElementById("gate") && gateNode && gateHost) {
+      gateHost.appendChild(gateNode);
+      bind();
+    }
     var g = document.getElementById("gate");
+    if (!g) return;
     g.classList.add("on");
     document.getElementById("gMsg").textContent = msg || "";
     if (conf) document.getElementById("gUrl").value = conf.url;
     var b = document.getElementById("gGo");
     if (b) b.disabled = false;
   }
-  function close() { document.getElementById("gate").classList.remove("on"); }
+  var gateNode = null, gateHost = null;
+  function close() {
+    var g = document.getElementById("gate");
+    if (!g) return;
+    g.classList.remove("on");
+    var k = document.getElementById("gKey");
+    if (k) k.value = "";
+    /* 把整張設定卡從頁面移除。只要頁面上還有 password 欄位，
+       Chrome 就會把這個網站當登入頁，之後點備註欄會跳「使用已儲存的密碼？」 */
+    gateHost = g.parentNode; gateNode = g;
+    if (gateHost) gateHost.removeChild(g);
+  }
 
   function bind() {
     var go = document.getElementById("gGo");
@@ -626,17 +659,22 @@ function toast(m){
   var t=document.getElementById("toast");t.textContent=m;t.classList.add("show");
   clearTimeout(toast._t);toast._t=setTimeout(function(){t.classList.remove("show")},1900);
 }
-function cache(){ if(curId) lsSet("xz-cache-"+curId,JSON.stringify({cfg:CFG,txs:TXS})); }
+function cache(){ if(curId&&CFG) lsSet("xz-cache-"+curId,JSON.stringify({cfg:CFG,txs:TXS})); }
 
 function pull(id){
   status("同步中…");
+  var want=id||curId||lsGet("xz-last")||"";
   google.script.run
     .withSuccessHandler(function(d){
+      /* 使用者已經切到別本了，這包是舊的，丟掉不要污染現在這本 */
+      if(want && d.current && d.current!==want) return;
+      if(curId && d.current && d.current!==curId) return;
       LEDGERS=d.ledgers; curId=d.current; PEND=d.pending||[]; ALLCARDS=d.allCards||[];
       RULES=d.rules||[];
       GLOB=d.global||{autoAll:false,defLg:"",cardLg:{}};
       if(!GLOB.cardLg) GLOB.cardLg={};
-      if(cfgSaving===0 || !CFG) CFG=d.cfg;
+      /* 只有「這本帳」的設定正在存時才不要覆蓋，別本的存檔不算 */
+      if(!cfgSavingFor[d.current] || !CFG) CFG=d.cfg;
       var pending=TXS.filter(function(t){return t.pending&&t._lg===curId});
       TXS=d.txs.concat(pending);
       normalizeDraft(); loaded=true; cache();
@@ -646,7 +684,7 @@ function pull(id){
       if(pending.length) pushPending();
     })
     .withFailureHandler(function(){status("連線失敗")})
-    .getAll(id||curId||lsGet("xz-last")||"");
+    .getAll(want);
 }
 function clean(t){
   return {id:t.id,date:t.date,type:t.type,category:t.category,
@@ -673,18 +711,27 @@ function pushGlobal(){
     .saveGlobal(GLOB);
 }
 
+var cfgSavingFor={};          // 哪幾本帳的設定正在存
 function pushCfg(){
+  if(!CFG||!curId) return;
   cache();
+  var id=curId, snap=JSON.parse(JSON.stringify(CFG));
   cfgSaving++;
+  cfgSavingFor[id]=(cfgSavingFor[id]||0)+1;
+  function done(){
+    cfgSaving=Math.max(0,cfgSaving-1);
+    cfgSavingFor[id]=Math.max(0,(cfgSavingFor[id]||1)-1);
+    if(!cfgSavingFor[id]) delete cfgSavingFor[id];
+  }
   google.script.run
-    .withSuccessHandler(function(){ cfgSaving=Math.max(0,cfgSaving-1); })
+    .withSuccessHandler(done)
     .withFailureHandler(function(e){
-      cfgSaving=Math.max(0,cfgSaving-1);
+      done();
       var m=(e&&e.message)?e.message:"請重試";
       toast("沒存到："+m);
       status("設定未儲存");
     })
-    .saveLedgerCfg(curId, CFG);
+    .saveLedgerCfg(id, snap);
 }
 
 /* ═══════════ 帳本列 ═══════════ */
@@ -738,7 +785,7 @@ function renderHead(){
   document.getElementById("hIn").textContent="收 "+money(s.income);
   document.getElementById("hOut").textContent="支 "+money(s.expense);
   var mini=document.getElementById("hMini");
-  mini.textContent="NT$ "+money(s.net);
+  mini.innerHTML="NT$ "+esc(money(s.net))+'<span class="vtag">12/21 14:30</span>';
   mini.className="headmini"+(s.net<0?" neg":"");
   var hd=document.querySelector(".head");
   if(tab==="entry") hd.classList.add("slim"); else hd.classList.remove("slim");
@@ -780,11 +827,16 @@ function viewEntry(){
   h+='</div><div class="entrybot">'+payRow();
   h+='<div class="amt '+draft.type+'"><span class="amt-sign">'+(draft.type==="expense"?"−":"+")+'</span>'+
      '<span class="amt-cur">'+esc(curOf().s)+'</span><input class="amt-num" id="amtNum" type="text" '+
+     'name="zj-amount" autocomplete="off" autocorrect="off" spellcheck="false" '+
+     'data-1p-ignore data-lpignore="true" data-bwignore '+
      'inputmode="decimal" placeholder="0" readonly value="'+esc(draft.amount||"")+'"></div>'+
      '<div class="amtprev" id="amtPrev"></div>'+
      '<div class="row2">'+
      '<input type="date" class="inp" id="fDate" value="'+esc(draft.date)+'">'+
-     '<input type="text" class="inp" id="fNote" maxlength="30" placeholder="備註（買了什麼）" value="'+esc(draft.note)+'">'+
+     '<input type="text" class="inp" id="fNote" maxlength="30" name="zj-note" '+
+     'autocomplete="off" autocorrect="off" spellcheck="false" '+
+     'data-1p-ignore data-lpignore="true" data-bwignore '+
+     'placeholder="備註（買了什麼）" value="'+esc(draft.note)+'">'+
      '</div><div class="keys">';
   [["7"],["8"],["9"],["÷","op"],["⌫","fn"],
    ["4"],["5"],["6"],["×","op"],["C","fn"],
@@ -829,10 +881,12 @@ function payRow(){
 /* 抓匯率。manual=true 代表是按「立即更新」按的 */
 function pullRate(manual){
   var br=document.getElementById("btnRate");
+  var forId=curId;
   if(br){ br.disabled=true; br.textContent="查詢中…"; }
   toast("正在抓 "+(CFG.cur||"")+" 匯率…");
   google.script.run
     .withSuccessHandler(function(r){
+      if(forId!==curId) return;      // 已經切到別本帳了，不要寫錯地方
       if(!r||!r.ok){
         if(br){br.disabled=false;br.textContent="立即更新"}
         toast((r&&r.err)||"抓不到匯率，請自己填一個數字");
@@ -846,7 +900,7 @@ function pullRate(manual){
       if(br){br.disabled=false;br.textContent="立即更新"}
       toast("抓不到匯率，請自己填一個數字");
     })
-    .refreshRate(curId);
+    .refreshRate(forId);
 }
 
 function editBox(){
@@ -982,6 +1036,51 @@ function bindEntry(){
   var lr=document.getElementById("fLearn");
   if(lr) lr.onchange=function(){draft.learn=this.checked};
 
+  /* 打字時：把日期＋備註釘在畫面最上面。不量鍵盤、不捲畫面 */
+  function pinRow(on){
+    var v=document.getElementById("view");
+    var row=document.querySelector(".entry .row2");
+    if(!row) return;
+    var ph=row.previousElementSibling;
+    if(!ph||!ph.classList.contains("row2ph")){
+      ph=document.createElement("div"); ph.className="row2ph";
+      row.parentNode.insertBefore(ph,row);
+    }
+    if(on){
+      ph.style.height=row.offsetHeight+"px";
+      v.classList.add("typing"); window.__zjTyping=true;
+      if(window.fitVh) fitVh(true);
+      var hd=document.querySelector(".head");
+      var put=function(){
+        if(!hd) { row.style.top="60px"; return; }
+        var hb=hd.getBoundingClientRect().bottom;
+        if(!row.style.top) row.style.top=(hb+6)+"px";
+        /* 自我校正：量出來若還被標題壓到，就往下補足，補到露出為止 */
+        var gap=(hb+6)-row.getBoundingClientRect().top;
+        if(gap>0.5) row.style.top=(parseFloat(row.style.top||"0")+gap)+"px";
+      };
+      window.__zjRepin=put;
+      put(); requestAnimationFrame(put);
+      setTimeout(put,120); setTimeout(put,400); setTimeout(put,800);
+    }else{
+      v.classList.remove("typing"); window.__zjTyping=false;
+      row.style.top=""; ph.style.height="";
+      if(window.fitVh) setTimeout(function(){fitVh(true)},80);
+    }
+  }
+  var noteEl=document.getElementById("fNote");
+  if(noteEl){
+    noteEl.addEventListener("focus",function(){ pinRow(true) });
+    noteEl.addEventListener("blur",function(){
+      setTimeout(function(){
+        if(document.activeElement&&document.activeElement.id==="fNote") return;
+        pinRow(false);
+      },60);
+    });
+  }
+
+
+
   var amtEl=document.getElementById("amtNum");
   if(!amtEl) return;
   var prevEl=document.getElementById("amtPrev");
@@ -1046,8 +1145,16 @@ function bindEntry(){
         if(moved){
           TXS=TXS.filter(function(x){return x.id!==eid});
           status("搬移中…");
+          var tgName="";LEDGERS.forEach(function(l){if(l.id===target)tgName=l.name});
           google.script.run
-            .withSuccessHandler(function(){pull(curId)})
+            .withSuccessHandler(function(r){
+              pull(curId);
+              if(r&&r.carried&&r.carried.length){
+                toast("已搬到「"+tgName+"」，順便帶過去："+r.carried.join("、"));
+              }else{
+                toast("已搬到「"+tgName+"」");
+              }
+            })
             .withFailureHandler(function(){toast("搬移沒同步到，請重新整理")})
             .moveTx(curId, target, snap);
         }else{
@@ -1381,23 +1488,28 @@ function viewSetup(){
   /* 預算 */
   var h=monthBar()+'<div class="card"><div class="hd"><h3>本月總預算</h3><span>'+
     esc(curName)+' · '+ymLabel(ym)+' · 還剩 '+dLeft+' 天</span></div>'+
-    '<div class="bset"><span>NT$</span><input type="number" inputmode="numeric" class="binput" id="fTotal" placeholder="0" value="'+(tb||"")+'"></div>';
+    '<div class="bset"><span>'+esc(curOf().s)+'</span><input type="number" inputmode="numeric" '+
+    'class="binput" id="fTotal" placeholder="0" value="'+(tb?fromTWD(tb):"")+'"></div>';
   if(tb>0){
+    var _c=curOf(), B=function(v){return _c.fx?money(fromTWD(v)):money(v)};
     h+='<div class="track big"><i style="width:'+pct+'%;background:'+(over?"#D4703F":"#6B9150")+'"></i></div>'+
-       '<div class="bfoot"><span>已花 '+money(spent)+'</span><b class="'+(over?"out":"in")+'">'+
-       (over?"超支 "+money(spent-tb):"可用 "+money(tb-spent))+'</b></div>';
-    if(!over)h+='<p class="hint">照這個進度，每天還能花 '+money(Math.floor((tb-spent)/dLeft))+' 元。</p>';
+       '<div class="bfoot"><span>已花 '+B(spent)+'</span><b class="'+(over?"out":"in")+'">'+
+       (over?"超支 "+B(spent-tb):"可用 "+B(tb-spent))+'</b></div>';
+    if(!over)h+='<p class="hint">照這個進度，每天還能花 '+B(Math.floor((tb-spent)/dLeft))+' '+
+       esc(_c.fx?_c.c:"元")+'。</p>';
+    if(_c.fx) h+='<p class="hint">總預算約等於 NT$ '+money(tb)+'（用匯率 '+esc(String(CFG.rate))+' 換算）。</p>';
   }
   h+='</div>';
 
   /* 分項預算 */
-  h+='<div class="card"><div class="hd"><h3>分項預算</h3><span>留空表示不設限</span></div><ul class="blist">';
+  h+='<div class="card"><div class="hd"><h3>分項預算</h3><span>'+esc(curOf().fx?curOf().c+" · 留空不設限":"留空表示不設限")+'</span></div><ul class="blist">';
   CFG.cats.ex.forEach(function(c){
     var b=(CFG.budgets||{})[c.k]||0,sp=by[c.k]||0,p=b>0?Math.min(sp/b*100,100):0,ov=b>0&&sp>b;
     h+='<li><span class="sw" style="background:'+c.c+'"></span><span class="bname">'+esc(c.n)+'</span>'+
        '<span class="track"><i style="width:'+p+'%;background:'+(ov?"#D4703F":c.c)+'"></i></span>'+
-       '<span class="bspent'+(ov?" out":"")+'">'+money(sp)+'</span>'+
-       '<input type="number" inputmode="numeric" class="bmini" data-b="'+esc(c.k)+'" placeholder="—" value="'+(b||"")+'"></li>';
+       '<span class="bspent'+(ov?" out":"")+'">'+money(curOf().fx?fromTWD(sp):sp)+'</span>'+
+       '<input type="number" inputmode="numeric" class="bmini" data-b="'+esc(c.k)+'" placeholder="—" '+
+       'value="'+(b?fromTWD(b):"")+'"></li>';
   });
   h+='</ul></div>';
 
@@ -1432,7 +1544,9 @@ function viewSetup(){
 
   /* 幣別 */
   var _code=(CFG&&CFG.cur)||"TWD", _ci=curInfo(_code), _rate=Number(CFG&&CFG.rate);
-  h+='<div class="card"><div class="hd"><h3>幣別</h3><span>出國記帳用</span></div>'+
+  var _lgn="";LEDGERS.forEach(function(l){if(l.id===curId)_lgn=l.name});
+  h+='<div class="card"><div class="hd"><h3>幣別</h3>'+
+     '<span>「'+esc(_lgn)+'」用什麼幣記</span></div>'+
      '<div class="fxrow"><span class="fxlab">這本帳用</span>'+
      '<select class="sel fxsel" id="fCur">';
   CURS.forEach(function(x){
@@ -1653,10 +1767,11 @@ function bindSetup(){
   var v=document.getElementById("view");
 
   document.getElementById("fTotal").onchange=function(){
-    CFG.totalBudget=Math.max(0,Number(this.value)||0);pushCfg();render();toast("預算已更新")};
+    /* 畫面上輸入的是這本帳的幣別，存進去一律換成台幣，才跟紀錄的金額同一把尺 */
+    CFG.totalBudget=toTWD(Math.max(0,Number(this.value)||0));pushCfg();render();toast("預算已更新")};
   v.querySelectorAll("[data-b]").forEach(function(inp){inp.onchange=function(){
     CFG.budgets=CFG.budgets||{};
-    CFG.budgets[inp.dataset.b]=Math.max(0,Number(this.value)||0);pushCfg();render()}});
+    CFG.budgets[inp.dataset.b]=toTWD(Math.max(0,Number(this.value)||0));pushCfg();render()}});
 
   /* 分類改名 / 刪除 / 新增 */
   v.querySelectorAll("[data-cn]").forEach(function(inp){inp.onchange=function(){
@@ -1828,7 +1943,15 @@ function bindSetup(){
   }});
   var fc=document.getElementById("fCur");
   if(fc) fc.onchange=function(){
-    var v=this.value;
+    var v=this.value, old=(CFG.cur||"TWD");
+    if(v!==old && TXS.length>0){
+      var nm="";LEDGERS.forEach(function(l){if(l.id===curId)nm=l.name});
+      if(!confirm("「"+nm+"」已經有 "+TXS.length+" 筆紀錄。\n\n"+
+         "改成「"+curInfo(v).n+"」之後，新記的會用匯率換算成台幣存進來，"+
+         "舊紀錄不會變動。\n\n確定要改嗎？")){
+        this.value=old; return;
+      }
+    }
     CFG.cur=v;
     if(v==="TWD"){ CFG.rate=1; CFG.rateMkt=0; CFG.rateAt=""; pushCfg(); render(); return }
     if(!(Number(CFG.rate)>0)||Number(CFG.rate)===1){ CFG.rate=""; }
@@ -1985,14 +2108,26 @@ function cancelEdit(quiet){
 document.getElementById("btnSync").onclick=function(){pull(curId)};
 document.addEventListener("visibilitychange",function(){if(!document.hidden)pull(curId)});
 
-function fitVh(){
+var vhBase=0;
+window.fitVh=fitVh;
+function fitVh(force){
   var h=(window.visualViewport&&window.visualViewport.height)||window.innerHeight;
+  /* 系統鍵盤彈出時視窗會突然矮一大截。
+     如果跟著縮，整個版面會重排、輸入框被擠走，瀏覽器就把鍵盤收回去 —— 就打不了字。
+     所以只接受小幅變化（網址列收合），大幅變矮一律當成鍵盤，維持原高度。 */
+  if(!force && !window.__zjTyping && vhBase && h < vhBase-150) return;
+  vhBase=h;
   document.documentElement.style.setProperty("--vh",(h*0.01)+"px");
 }
-fitVh();
-window.addEventListener("resize",fitVh);
-window.addEventListener("orientationchange",function(){setTimeout(fitVh,250)});
-if(window.visualViewport) window.visualViewport.addEventListener("resize",fitVh);
+fitVh(true);
+window.addEventListener("resize",function(){fitVh(false)});
+window.addEventListener("orientationchange",function(){
+  vhBase=0; setTimeout(function(){fitVh(true)},250);
+});
+if(window.visualViewport) window.visualViewport.addEventListener("resize",function(){
+  fitVh(false);
+  if(window.__zjRepin) window.__zjRepin();
+});
 
 function connLabel(){
   try{var c=JSON.parse(localStorage.getItem("zj.conn")||"null");
